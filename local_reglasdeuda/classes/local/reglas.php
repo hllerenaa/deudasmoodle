@@ -64,6 +64,8 @@ class reglas {
             'accion' => self::ACCION_AVISAR,
             'recursos' => 0,
             'actividades' => '',
+            'bloqcalificaciones' => 0,
+            'bloqretro' => 0,
             'globalactivo' => 0,
             'globalmodulos' => '',
             'globalcategorias' => '',

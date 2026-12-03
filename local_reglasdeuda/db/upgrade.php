@@ -124,5 +124,17 @@ function xmldb_local_reglasdeuda_upgrade($oldversion) {
         \cache::make('local_reglasdeuda', 'reglas')->purge();
         upgrade_plugin_savepoint(true, 2026112614, 'local', 'reglasdeuda');
     }
+    if ($oldversion < 2026112625) {
+        // Opciones de bloqueo: libro de calificaciones y notas/retroalimentacion en las actividades.
+        $reglas = new xmldb_table('local_reglasdeuda_reglas');
+        foreach (['bloqcalificaciones', 'bloqretro'] as $nombre) {
+            $campo = new xmldb_field($nombre, XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+            if (!$dbman->field_exists($reglas, $campo)) {
+                $dbman->add_field($reglas, $campo);
+            }
+        }
+        \cache::make('local_reglasdeuda', 'reglas')->purge();
+        upgrade_plugin_savepoint(true, 2026112625, 'local', 'reglasdeuda');
+    }
     return true;
 }

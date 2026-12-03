@@ -26,6 +26,8 @@
         <FIELD NAME="accion" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="avisar" SEQUENCE="false" COMMENT="bloquear, restringir o avisar"/>
         <FIELD NAME="recursos" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1: los docentes pueden bloquear actividades con esta regla"/>
         <FIELD NAME="actividades" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="CSV de cmid bloqueados concretamente"/>
+        <FIELD NAME="bloqcalificaciones" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1: bloquea el libro de calificaciones (todos los informes de notas)"/>
+        <FIELD NAME="bloqretro" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1: oculta notas y retroalimentacion en las actividades calificadas"/>
         <FIELD NAME="globalactivo" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="globalmodulos" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="CSV de modname; vacio = todos"/>
         <FIELD NAME="globalcategorias" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="CSV de ids de categoria; vacio = todas"/>

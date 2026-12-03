@@ -187,6 +187,11 @@ class local_reglasdeuda_editor_regla extends \moodleform {
         foreach (['actividades', 'globalactivo', 'globalmodulos', 'globalcategorias', 'globalcursos'] as $avanzado) {
             $f->setAdvanced($avanzado);
         }
+        // Calificaciones: independientes de la accion y de "Permitir bloquear recursos".
+        $f->addElement('selectyesno', 'bloqcalificaciones', get_string('bloqcalificaciones', $c));
+        $f->addHelpButton('bloqcalificaciones', 'bloqcalificaciones', $c);
+        $f->addElement('selectyesno', 'bloqretro', get_string('bloqretro', $c));
+        $f->addHelpButton('bloqretro', 'bloqretro', $c);
         $f->addElement('static', 'quienes', get_string('quienes', $c), get_string('quienes_desc', $c));
 
         // Mensaje.

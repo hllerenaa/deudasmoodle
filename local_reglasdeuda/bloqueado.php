@@ -30,12 +30,15 @@ require_once(__DIR__ . '/../../config.php');
 $reglaid = required_param('regla', PARAM_INT);
 $cmid = optional_param('cmid', 0, PARAM_INT);
 $cursoid = optional_param('curso', 0, PARAM_INT); // Restriccion de una seccion (sin actividad).
+// 'calificaciones': libro de calificaciones; 'retro': notas y retroalimentacion de una actividad.
+$motivo = optional_param('motivo', '', PARAM_ALPHA);
+$motivo = in_array($motivo, ['calificaciones', 'retro'], true) ? $motivo : '';
 
 require_login(null, false);
 
 $PAGE->set_context(context_system::instance());
 $PAGE->set_url(new moodle_url('/local/reglasdeuda/bloqueado.php',
-    ['regla' => $reglaid, 'cmid' => $cmid, 'curso' => $cursoid]));
+    ['regla' => $reglaid, 'cmid' => $cmid, 'curso' => $cursoid, 'motivo' => $motivo]));
 
 $curso = null;
 $volver = new moodle_url('/');
@@ -60,9 +63,13 @@ $regla = reglas::obtener($reglaid);
 if (!$regla || !$regla->activa || evaluador::esta_exento($regla, (int)$USER->id)) {
     redirect($destino);
 }
+// La regla ya no bloquea las calificaciones o la retroalimentacion.
+if (($motivo === 'calificaciones' && empty($regla->bloqcalificaciones)) || ($motivo === 'retro' && empty($regla->bloqretro))) {
+    redirect($destino);
+}
 // La pagina que cierra la sesion es solo para "Bloquear acceso a la plataforma". Con "Solo mostrar
 // mensaje" (o si la regla cambio de accion) se deja pasar: nunca se cierra la sesion.
-if (!$curso && $regla->accion !== reglas::ACCION_BLOQUEAR) {
+if (!$curso && $motivo === '' && $regla->accion !== reglas::ACCION_BLOQUEAR) {
     redirect($destino);
 }
 $contexto = ['curso' => $curso, 'cmid' => $cmid ?: null];
@@ -82,15 +89,24 @@ if ($cmid) {
     $PAGE->activityheader->set_attrs(['hidecompletion' => true]);
     $nombre = format_string($cm->name, true, ['context' => $PAGE->context]);
     $titulo = $nombre;
-    $explicacion = get_string('actividadbloqueada_desc', 'local_reglasdeuda', $nombre);
+    $explicacion = get_string($motivo === 'retro' ? 'retrobloqueada_desc' : 'actividadbloqueada_desc',
+        'local_reglasdeuda', $nombre);
     $PAGE->set_title($nombre . ' | ' . format_string($curso->fullname));
     $PAGE->set_heading(format_string($curso->fullname));
 } else if ($encurso) {
     $PAGE->set_course($curso);
     $PAGE->set_pagelayout('incourse');
-    $explicacion = get_string('cursobloqueado_desc', 'local_reglasdeuda', format_string($curso->fullname));
+    $explicacion = get_string($motivo === 'calificaciones' ? 'calificacionesbloqueadas_desc' : 'cursobloqueado_desc',
+        'local_reglasdeuda', format_string($curso->fullname));
     $PAGE->set_title($titulo . ' | ' . format_string($curso->fullname));
     $PAGE->set_heading(format_string($curso->fullname));
+} else if ($motivo !== '') {
+    // Libro de calificaciones fuera de un curso (informe general de notas).
+    $PAGE->set_pagelayout('standard');
+    $titulo = get_string('calificacionesbloqueadas', 'local_reglasdeuda');
+    $explicacion = get_string('calificacionesbloqueadas_general', 'local_reglasdeuda');
+    $PAGE->set_title($titulo);
+    $PAGE->set_heading($SITE->fullname);
 } else {
     // Bloqueo de plataforma: se arma el mensaje, se cierra la sesion y se explica por que.
     $mensajeplataforma = mensaje::html(mensaje::contexto($regla, $evaluacion, $USER, $contexto, false));
@@ -120,9 +136,12 @@ if ($encurso) {
     // Algunos temas (Boost) no muestran el nombre del curso en las paginas de actividad.
     echo html_writer::div(get_string('course') . ': ' . html_writer::link($volver,
         format_string($curso->fullname, true, ['context' => context_course::instance($curso->id)])), 'mb-1');
+} else {
+    echo $OUTPUT->heading('🔒 ' . $titulo, 2);
 }
 if ($cmid) {
-    echo html_writer::div(html_writer::span('🔒 ' . get_string('actividadbloqueada', 'local_reglasdeuda'),
+    echo html_writer::div(html_writer::span('🔒 ' . get_string($motivo === 'retro' ? 'retrobloqueada' : 'actividadbloqueada',
+        'local_reglasdeuda'),
         'badge bg-danger badge-danger', ['style' => 'font-size:.95rem;padding:.4em .7em']), 'mb-2');
 }
 if ($explicacion !== '') {
@@ -130,7 +149,7 @@ if ($explicacion !== '') {
 }
 echo mensaje::html(mensaje::contexto($regla, $evaluacion, $USER, $contexto));
 
-echo html_writer::div(html_writer::link($volver, get_string('volvercurso', 'local_reglasdeuda'),
+echo html_writer::div(html_writer::link($volver, $encurso ? get_string('volvercurso', 'local_reglasdeuda') : get_string('back'),
     ['class' => 'btn btn-outline-secondary']), 'mt-3');
 
 echo $OUTPUT->footer();

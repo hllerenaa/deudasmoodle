@@ -94,6 +94,11 @@ foreach (reglas::todas() as $regla) {
         }
         $accion .= ' + ' . implode(', ', $partes);
     }
+    foreach (['bloqcalificaciones', 'bloqretro'] as $opcion) {
+        if (!empty($regla->$opcion)) {
+            $accion .= ' + ' . get_string($opcion . '_corto', 'local_reglasdeuda');
+        }
+    }
     $tabla->data[] = [
         format_string($regla->nombre),
         $accion,

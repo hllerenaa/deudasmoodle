@@ -48,6 +48,29 @@ class aplicador {
     /** Paginas donde se muestra el aviso de las reglas "solo mensaje". */
     const SCRIPTS_AVISO = ['/index.php', '/my/index.php', '/my/courses.php', '/course/view.php'];
 
+    /** Servicios web (app movil) del libro de calificaciones. */
+    const WS_CALIFICACIONES = [
+        'gradereport_user_get_grade_items', 'gradereport_user_get_grades_table', 'gradereport_user_view_grade_report',
+        'gradereport_overview_get_course_grades', 'gradereport_overview_view_grade_report', 'core_grades_get_grades',
+    ];
+
+    /** Servicios web (app movil) con la nota o la retroalimentacion de una actividad. */
+    const WS_RETRO = [
+        'mod_assign_get_grades', 'mod_quiz_get_attempt_review', 'mod_quiz_get_user_best_grade',
+        'mod_quiz_get_quiz_feedback_for_grade',
+    ];
+
+    /** CSS que oculta la nota y la retroalimentacion en la pagina de la actividad. */
+    const OCULTAR_RETRO = [
+        // Tarea: seccion "Comentarios de retroalimentacion" (nota, calificado por, comentarios, archivos).
+        'assign' => '.path-mod-assign .feedback{display:none!important}',
+        // Cuestionario: tabla de intentos (calificacion, revision) y "Su calificacion final..." con la retroalimentacion.
+        'quiz' => '.path-mod-quiz .quizattemptsummary,.path-mod-quiz #feedback{display:none!important}',
+    ];
+
+    /** @var string[] CSS de esta pagina (ocultar notas y retroalimentacion). */
+    private static $estilos = [];
+
     /** @var array claves ya procesadas en esta peticion (require_login puede llamarse varias veces). */
     private static $hecho = [];
 
@@ -139,6 +162,98 @@ class aplicador {
             self::bloquear_actividad($cm, $curso, $contexto, $sinredireccion);
         }
 
+        if (self::primera_vez('calificaciones' . ($cm ? $cm->id : ''))) {
+            self::bloquear_calificaciones($cm, $curso, $contexto, $sinredireccion);
+        }
+    }
+
+    /**
+     * Opciones "Bloquear libro de calificaciones" y "Bloquear notas y retroalimentacion en las actividades".
+     *
+     * - Libro de calificaciones: todos los informes de notas (/grade/report/..., notas del perfil del curso)
+     *   y sus servicios web (app movil) llevan a la pagina de bloqueo.
+     * - Actividades calificadas: la revision del cuestionario lleva a la pagina de bloqueo; en la tarea y
+     *   el cuestionario se ocultan la nota y la retroalimentacion (se ve el mensaje de la regla).
+     *
+     * No se aplica a quien puede ver todas las notas del curso (docentes) ni a quien esta exento del bloqueo
+     * de plataforma (administradores, gestores, docentes).
+     *
+     * @param \cm_info|\stdClass|null $cm
+     * @param \stdClass|null $curso
+     * @param array $contexto
+     * @param bool $sinredireccion
+     */
+    private static function bloquear_calificaciones($cm, ?\stdClass $curso, array $contexto, bool $sinredireccion): void {
+        global $SCRIPT, $USER;
+        $script = (string)$SCRIPT;
+        $wsfuncion = (defined('WS_SERVER') && WS_SERVER) ? optional_param('wsfunction', '', PARAM_ALPHANUMEXT) : '';
+        $modname = $cm ? ($cm->modname ?? '') : '';
+
+        $libro = self::es_libro_calificaciones($script) || in_array($wsfuncion, self::WS_CALIFICACIONES, true);
+        $retroweb = $cm && in_array($modname, recursos::MODULOS_ENTREGA, true);
+        $retrows = in_array($wsfuncion, self::WS_RETRO, true);
+        if (!$libro && !$retroweb && !$retrows) {
+            return;
+        }
+        $campo = $libro ? 'bloqcalificaciones' : 'bloqretro';
+        $reglas = array_filter(reglas::activas(), function($r) use ($campo) {
+            return !empty($r->$campo);
+        });
+        if (!$reglas || self::ve_todas_las_notas($curso)) {
+            return;
+        }
+        foreach ($reglas as $regla) {
+            if (!self::aplica($regla, $contexto, $evaluacion)) {
+                continue;
+            }
+            if ($libro) {
+                self::cortar($sinredireccion, new \moodle_url('/local/reglasdeuda/bloqueado.php',
+                    ['regla' => $regla->id, 'curso' => $curso ? $curso->id : 0, 'motivo' => 'calificaciones']));
+            }
+            if ($retrows) {
+                throw new \moodle_exception('accesorestringido', 'local_reglasdeuda');
+            }
+            if ($modname === 'quiz' && $script === '/mod/quiz/review.php') {
+                self::cortar($sinredireccion, new \moodle_url('/local/reglasdeuda/bloqueado.php',
+                    ['regla' => $regla->id, 'cmid' => $cm->id, 'motivo' => 'retro']));
+            }
+            if (!$sinredireccion && $script === '/mod/' . $modname . '/view.php') {
+                // Se ve la actividad, sin nota ni retroalimentacion, con el mensaje de la regla.
+                self::$estilos[$modname] = self::OCULTAR_RETRO[$modname];
+                if (self::primera_vez('avisocm' . $cm->id)) {
+                    self::$pendientes[] = mensaje::contexto($regla, $evaluacion, $USER, $contexto);
+                }
+            }
+            return;
+        }
+    }
+
+    /**
+     * La pagina es parte del libro de calificaciones (cualquier informe de notas).
+     *
+     * @param string $script
+     * @return bool
+     */
+    private static function es_libro_calificaciones(string $script): bool {
+        if (strpos($script, '/grade/report/') === 0) {
+            return true;
+        }
+        // Perfil del usuario en el curso: pestanas "Calificaciones" / "Informe de calificaciones".
+        return $script === '/course/user.php' && in_array(optional_param('mode', '', PARAM_ALPHA), ['grade', 'grades'], true);
+    }
+
+    /**
+     * Docentes y exentos: pueden ver las notas aunque tengan deuda (necesitan calificar).
+     *
+     * @param \stdClass|null $curso
+     * @return bool
+     */
+    private static function ve_todas_las_notas(?\stdClass $curso): bool {
+        global $USER;
+        if ($curso && has_capability('moodle/grade:viewall', \context_course::instance($curso->id))) {
+            return true;
+        }
+        return evaluador::motivo_exencion((int)$USER->id) !== '';
     }
 
     /**
@@ -226,7 +341,9 @@ class aplicador {
                 }
             }
         }
-        return $avisos ? mensaje::envolver_avisos($avisos) : '';
+        $estilos = self::$estilos ? \html_writer::tag('style', implode('', self::$estilos)) : '';
+        self::$estilos = [];
+        return $estilos . ($avisos ? mensaje::envolver_avisos($avisos) : '');
     }
 
     /**
