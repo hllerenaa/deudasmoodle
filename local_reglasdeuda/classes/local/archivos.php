@@ -90,4 +90,41 @@ class archivos {
         }
         return $OUTPUT->notification($texto, 'error');
     }
+
+    /**
+     * Huella de los archivos del plugin (ruta, fecha de modificacion y tamano). Cambia cuando se copian
+     * o editan archivos en el servidor, aunque no se haya subido $plugin->version.
+     *
+     * @return string
+     */
+    public static function huella(): string {
+        $raiz = dirname(__DIR__, 2);
+        $lineas = [];
+        $iterador = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS));
+        foreach ($iterador as $archivo) {
+            if ($archivo->isFile()) {
+                $lineas[] = substr($archivo->getPathname(), strlen($raiz)) . ':' . $archivo->getMTime() . ':' .
+                    $archivo->getSize();
+            }
+        }
+        sort($lineas);
+        return sha1(implode("\n", $lineas));
+    }
+
+    /**
+     * Purga las caches de Moodle si los archivos del plugin cambiaron desde la ultima vez (textos del idioma,
+     * JavaScript, clases nuevas). Moodle solo purga al subir $plugin->version; esto cubre copiar o editar
+     * archivos sin cambiar la version. Solo para administradores (la revision recorre la carpeta del plugin).
+     */
+    public static function purgar_si_cambiaron(): void {
+        if (AJAX_SCRIPT || (defined('WS_SERVER') && WS_SERVER) || !is_siteadmin()) {
+            return;
+        }
+        $huella = self::huella();
+        if (get_config('local_reglasdeuda', 'huellaarchivos') === $huella) {
+            return;
+        }
+        set_config('huellaarchivos', $huella, 'local_reglasdeuda');
+        purge_all_caches();
+    }
 }

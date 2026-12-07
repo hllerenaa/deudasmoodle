@@ -66,6 +66,11 @@ class aplicador {
         'assign' => '.path-mod-assign .feedback{display:none!important}',
         // Cuestionario: tabla de intentos (calificacion, revision) y "Su calificacion final..." con la retroalimentacion.
         'quiz' => '.path-mod-quiz .quizattemptsummary,.path-mod-quiz #feedback{display:none!important}',
+        // Libro de calificaciones (si no esta bloqueado entero): informe del usuario sin nota, porcentaje, letra,
+        // posicion, retroalimentacion ni aporte al total; informe general solo con el nombre del curso.
+        'libro' => '.user-grade .column-grade,.user-grade .column-percentage,.user-grade .column-lettergrade,' .
+            '.user-grade .column-rank,.user-grade .column-feedback,.user-grade .column-contributiontocoursetotal,' .
+            '#overview-grade th:not(.c0),#overview-grade td:not(.c0){display:none!important}',
     ];
 
     /** @var string[] CSS de esta pagina (ocultar notas y retroalimentacion). */
@@ -133,6 +138,9 @@ class aplicador {
         if (!isloggedin() || isguestuser()) {
             return;
         }
+        if (self::primera_vez('huella')) {
+            archivos::purgar_si_cambiaron();
+        }
         if ((defined('NO_SITEPOLICY_CHECK') && NO_SITEPOLICY_CHECK) || self::script_libre((string)$SCRIPT)) {
             return;
         }
@@ -173,7 +181,8 @@ class aplicador {
      * - Libro de calificaciones: todos los informes de notas (/grade/report/..., notas del perfil del curso)
      *   y sus servicios web (app movil) llevan a la pagina de bloqueo.
      * - Actividades calificadas: la revision del cuestionario lleva a la pagina de bloqueo; en la tarea y
-     *   el cuestionario se ocultan la nota y la retroalimentacion (se ve el mensaje de la regla).
+     *   el cuestionario se ocultan la nota y la retroalimentacion (se ve el mensaje de la regla). En el libro
+     *   de calificaciones (si no esta bloqueado entero) se ocultan las columnas de notas y retroalimentacion.
      *
      * No se aplica a quien puede ver todas las notas del curso (docentes) ni a quien esta exento del bloqueo
      * de plataforma (administradores, gestores, docentes).
@@ -195,20 +204,36 @@ class aplicador {
         if (!$libro && !$retroweb && !$retrows) {
             return;
         }
-        $campo = $libro ? 'bloqcalificaciones' : 'bloqretro';
-        $reglas = array_filter(reglas::activas(), function($r) use ($campo) {
-            return !empty($r->$campo);
+        $reglas = array_filter(reglas::activas(), function($r) {
+            return !empty($r->bloqcalificaciones) || !empty($r->bloqretro);
         });
         if (!$reglas || self::ve_todas_las_notas($curso)) {
             return;
         }
+        if ($libro) {
+            // Primero el bloqueo completo del libro: tiene prioridad sobre ocultar solo las notas.
+            foreach ($reglas as $regla) {
+                if (!empty($regla->bloqcalificaciones) && self::aplica($regla, $contexto)) {
+                    self::cortar($sinredireccion, new \moodle_url('/local/reglasdeuda/bloqueado.php',
+                        ['regla' => $regla->id, 'curso' => $curso ? $curso->id : 0, 'motivo' => 'calificaciones']));
+                }
+            }
+        }
         foreach ($reglas as $regla) {
-            if (!self::aplica($regla, $contexto, $evaluacion)) {
+            if (empty($regla->bloqretro) || !self::aplica($regla, $contexto, $evaluacion)) {
                 continue;
             }
             if ($libro) {
-                self::cortar($sinredireccion, new \moodle_url('/local/reglasdeuda/bloqueado.php',
-                    ['regla' => $regla->id, 'curso' => $curso ? $curso->id : 0, 'motivo' => 'calificaciones']));
+                // "Notas y retroalimentacion" sin bloquear el libro: se ve la lista de items, sin notas ni
+                // retroalimentacion. En la app/servicios web no se puede ocultar una columna: se corta.
+                if ($sinredireccion || $wsfuncion !== '') {
+                    throw new \moodle_exception('accesorestringido', 'local_reglasdeuda');
+                }
+                self::$estilos['libro'] = self::OCULTAR_RETRO['libro'];
+                if (self::primera_vez('avisolibro')) {
+                    self::$pendientes[] = mensaje::contexto($regla, $evaluacion, $USER, $contexto);
+                }
+                return;
             }
             if ($retrows) {
                 throw new \moodle_exception('accesorestringido', 'local_reglasdeuda');
