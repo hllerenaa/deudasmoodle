@@ -248,4 +248,4 @@ local_reglasdeuda/
 - `py build.py --bump` sube `$plugin->version`; `--release 0.3.0` cambia la versión visible.
 - Pruebas: `vendor/bin/phpunit local/reglasdeuda/tests/plantilla_test.php`.
 - El enlace del botón no codifica variables: si la URL lleva parámetros, conviene
-  que la API devuelva la URL completa (`{datos.url_pago}`).
+  que la API devuelva la URL completa (`{datos.url_pago}`)..
